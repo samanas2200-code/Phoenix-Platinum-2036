@@ -43,6 +43,32 @@ What this means for the architecture:
 - Item drop, enchant and trade outcomes must be server-authoritative and
   logged in an audit ledger from day one.
 
+## Built to run for 20+ years
+
+Phoenix is a permanent live-service game: the core game stays, and new
+content, events and revenue keep arriving on top of it. That shapes the
+technology from the start:
+
+- **Content is data, not code.** Items, skills, monsters, quests, zones and
+  events are defined in versioned data files loaded by the server, so a
+  content update rarely needs an engine or server rebuild.
+- **Updates without downtime.** Zones can be drained and restarted one at a
+  time; feature flags turn new content on for a test server, a percentage
+  of players, or everyone, and can switch it off instantly.
+- **Old saves always load.** Character and item data get explicit schema
+  versions and migrations, so a 2028 character still works in 2045.
+- **Protocol versioning, not breakage.** Client and server negotiate
+  versions; launcher-driven patching keeps clients current.
+- **Live ops tooling.** Scheduled in-game events, a GM console, and
+  server-side analytics (retention, progression, economy health) so we can
+  see what keeps players and what drives revenue.
+- **Commerce as its own service.** Store, currency and purchase records live
+  in an audited service separate from the game world, so monetisation can
+  change without touching gameplay code.
+- **Economy guards.** Inflation and duplication are what kill long-lived
+  MMOs, so every item and currency change goes through the audit ledger and
+  is monitored.
+
 ## Guiding principles
 
 1. **The server is the game.** Every rule that matters (movement, combat,
@@ -141,6 +167,11 @@ delta-compressed snapshots, and larger radii for big objects.
 - Macro system and 3-session multi-boxing limits.
 - Inventory, items and an auditable economy ledger.
 - Observability: metrics, tracing, replay of recorded sessions.
+
+**Phase 4 — Live service**
+- Data-driven content pipeline and hot reload.
+- Feature flags, rolling zone restarts, launcher patching.
+- Store and commerce service, analytics, live-event scheduler, GM tools.
 
 ## Engine checkpoints
 
