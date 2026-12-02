@@ -62,6 +62,9 @@ technology from the start:
 - **Live ops tooling.** Scheduled in-game events, a GM console, and
   server-side analytics (retention, progression, economy health) so we can
   see what keeps players and what drives revenue.
+- **Terms of Service acceptance.** The login service stores which ToS
+  version each account accepted and blocks entry until the current version
+  is accepted, so terms can change over the game's lifetime.
 - **Commerce as its own service.** Store, currency and purchase records live
   in an audited service separate from the game world, so monetisation can
   change without touching gameplay code.
