@@ -1,0 +1,12 @@
+[package]
+name = "phoenix-protocol"
+description = "Wire protocol shared by the Phoenix servers, bots and (via a C++ port) the Unreal client."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bincode.workspace = true
+bytes.workspace = true
+serde.workspace = true

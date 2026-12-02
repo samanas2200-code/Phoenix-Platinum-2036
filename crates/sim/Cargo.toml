@@ -1,0 +1,10 @@
+[package]
+name = "phoenix-sim"
+description = "Authoritative, deterministic world simulation: entities, movement and interest management."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+phoenix-protocol.workspace = true

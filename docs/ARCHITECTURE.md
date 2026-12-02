@@ -1,0 +1,113 @@
+# Phoenix Platinum 2036 — Architecture
+
+Status: draft v0.1 (December 2026). This is the starting shape of the system,
+meant to be argued with. Decisions that are hard to undo get an ADR in
+[`docs/adr/`](adr/).
+
+## Guiding principles
+
+1. **The server is the game.** Every rule that matters (movement, combat,
+   loot, economy) runs on the server. Clients send intent and render results.
+   This is what keeps an MMO cheat-resistant and lets the client be replaced.
+2. **The engine is a layer, not the foundation.** The project will run for
+   a decade. No engine version alive today will still be current then, so
+   nothing outside `client/` may depend on one. See
+   [ADR 0001](adr/0001-engine-and-server-stack.md).
+3. **Deterministic, testable simulation.** World logic lives in a library
+   with no sockets or clocks, so it can be unit tested, replayed and run in
+   bots and tools.
+4. **Scale by splitting space, not by making one box bigger.** The world is
+   divided into zones (later: dynamically resized cells) each owned by one
+   process.
+5. **Measure early.** Headless bots exist from day one so every change can be
+   load tested.
+
+## System overview
+
+```
+   Players (game client: Unreal for prototyping, engine re-evaluated at milestones)
+        │  TCP now, QUIC/UDP later — phoenix-protocol frames
+        ▼
+ ┌──────────────┐     ┌──────────────┐
+ │  Gateway(s)  │────▶│ Login / Auth │──▶ account DB
+ └──────┬───────┘     └──────────────┘
+        │ routes each player to the zone that owns their position
+        ▼
+ ┌────────────┐ ┌────────────┐ ┌────────────┐
+ │  Zone 1    │ │  Zone 2    │ │  Zone N    │   phoenix-server (fixed-tick world loop)
+ └─────┬──────┘ └─────┬──────┘ └─────┬──────┘
+       │   hand-offs at borders, shared events
+       ▼
+ ┌──────────────────────────────────────────┐
+ │ World services: chat, guilds, market,    │
+ │ persistence writer, matchmaking, metrics │
+ └──────────────────────────────────────────┘
+```
+
+Today only the **zone server** exists, and it also accepts client connections
+directly (it doubles as the gateway). The other boxes are the planned path.
+
+## What's in the repo now
+
+| Path | What it is |
+|---|---|
+| `crates/protocol` | Wire format shared by every component: length-prefixed bincode frames, message enums, version constant. |
+| `crates/sim` | Authoritative world simulation: entities, speed-capped movement, zone bounds, grid-based interest management (who can see whom). |
+| `crates/server` | Zone server: Tokio TCP listener, handshake, 20 Hz tick loop, per-client snapshots, slow clients drop snapshots instead of stalling the tick. |
+| `crates/bot` | Headless bots that join and wander, for smoke and load tests. |
+| `client/` | Placeholder for the game client project. |
+
+### Connection lifecycle
+
+1. Client connects and sends `Hello { protocol_version, auth_token }` within 5 s.
+2. Server rejects wrong versions or empty tokens (real auth comes with the
+   login service), otherwise spawns an entity and replies `Welcome`.
+3. Client streams `Input { seq, dir }`. The server normalises `dir`, so speed
+   hacks are impossible by construction, and ignores out-of-order inputs.
+4. Every tick the server sends a `Snapshot` with everything in the player's
+   interest area, plus `ack_seq` so the client can reconcile its prediction.
+5. On disconnect or `Goodbye` the entity is removed.
+
+### Interest management
+
+The zone is a grid of square cells (64 m by default). A player sees its own
+cell and the eight around it. This bounds per-player bandwidth regardless of
+how many players are in the zone. Later steps: per-entity relevance priority,
+delta-compressed snapshots, and larger radii for big objects.
+
+## Roadmap
+
+**Phase 0 — Foundation (this PR)**: protocol, simulation, zone server, bots, CI.
+
+**Phase 1 — Playable slice**
+- Client: connect, render other players, client-side prediction and
+  interpolation using `ack_seq`.
+- Delta snapshots and a UDP/QUIC transport.
+- Login service with real tokens; Postgres for accounts and characters.
+- Load-test target: 1,000 bots in one zone at 20 Hz on a single core.
+
+**Phase 2 — A world, not a room**
+- Multiple zones with seamless hand-off at borders.
+- Gateway split out of the zone server.
+- Persistence: periodic character saves, crash-safe writes.
+- Chat and presence service.
+
+**Phase 3 — Game systems**
+- Combat, abilities, NPC AI running in the sim crate.
+- Inventory, items and an auditable economy ledger.
+- Observability: metrics, tracing, replay of recorded sessions.
+
+## Engine checkpoints
+
+The client engine is re-evaluated at the end of Phase 1 and again before
+each major content milestone. The question each time: is the current engine
+still the best way to put the server's world on screen? Because the protocol
+is engine-neutral, switching only means rewriting `client/`.
+
+## Open questions for Scott
+
+- Target platforms: PC only, or consoles and cloud streaming too?
+- Setting and genre: fantasy, sci-fi, something else? Combat style (tab
+  target or action)?
+- Scale ambition: how many players should share one seamless world?
+- Business model: subscription, buy-to-play, free-to-play?
