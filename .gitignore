@@ -1,0 +1,9 @@
+/target
+**/*.rs.bk
+.DS_Store
+# Unreal Engine client
+client/**/Binaries/
+client/**/Intermediate/
+client/**/Saved/
+client/**/DerivedDataCache/
+client/**/.vs/
