@@ -120,7 +120,7 @@ directly (it doubles as the gateway). The other boxes are the planned path.
 | Path | What it is |
 |---|---|
 | `crates/protocol` | Wire format shared by every component: length-prefixed bincode frames, message enums, version constant. |
-| `crates/sim` | Authoritative world simulation: entities, speed-capped movement, zone bounds, grid-based interest management (who can see whom). |
+| `crates/sim` | Authoritative world simulation: click-to-move, click-to-attack melee combat (chase into range, auto-attack on a cooldown, death and timed respawn), zone bounds, grid-based interest management (who can see whom). |
 | `crates/server` | Zone server: Tokio TCP listener, handshake, 20 Hz tick loop, per-client snapshots, slow clients drop snapshots instead of stalling the tick. |
 | `crates/bot` | Headless bots that join and wander, for smoke and load tests. |
 | `client/` | Placeholder for the game client project. |
@@ -133,9 +133,12 @@ directly (it doubles as the gateway). The other boxes are the planned path.
 3. Client sends click-to-move orders, `MoveTo { seq, target }` (or `Stop`).
    The server owns speed and pathing, so speed hacks are impossible by
    construction, and stale or non-finite orders are ignored.
-4. Every tick the server sends a `Snapshot` with everything in the player's
-   interest area, plus `ack_seq` so the client can reconcile its prediction.
-5. On disconnect or `Goodbye` the entity is removed.
+4. `Attack { seq, target }` makes the player chase the target into range and
+   auto-attack until it dies or another order replaces it.
+5. Every tick the server sends a `Snapshot` with everything in the player's
+   interest area (position, HP, current target), combat events involving
+   anything visible, plus `ack_seq` so the client can reconcile its prediction.
+6. On disconnect or `Goodbye` the entity is removed.
 
 ### Interest management
 
@@ -164,7 +167,8 @@ delta-compressed snapshots, and larger radii for big objects.
 - Chat and presence service.
 
 **Phase 3 — Game systems**
-- Target-based combat, skills, NPC AI running in the sim crate.
+- Skills, classes and stats on top of the basic melee combat now in place.
+- NPC monsters and AI running in the sim crate.
 - PvP flagging and karma, death penalties and item drops.
 - Clans, alliances, castle sieges.
 - Macro system and 3-session multi-boxing limits.

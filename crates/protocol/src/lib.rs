@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped whenever a message layout changes. Clients with a different version
 /// are rejected during the handshake.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Frames larger than this are treated as a protocol violation.
 pub const MAX_FRAME_LEN: usize = 64 * 1024;
@@ -54,9 +54,15 @@ pub enum ClientMsg {
         seq: u32,
         target: Vec3,
     },
-    /// Cancel the current move order.
+    /// Cancel the current move or attack order.
     Stop {
         seq: u32,
+    },
+    /// Click-to-attack: chase `target` into range and auto-attack it until it
+    /// dies or another order replaces this one.
+    Attack {
+        seq: u32,
+        target: EntityId,
     },
     Ping {
         nonce: u64,
@@ -80,6 +86,9 @@ pub enum ServerMsg {
         tick: u64,
         ack_seq: u32,
         entities: Vec<EntityState>,
+        /// Combat events since the previous snapshot that involve something
+        /// this client can see.
+        events: Vec<CombatEvent>,
     },
     Pong {
         nonce: u64,
@@ -90,6 +99,29 @@ pub enum ServerMsg {
 pub struct EntityState {
     pub id: EntityId,
     pub pos: Vec3,
+    pub hp: u32,
+    pub max_hp: u32,
+    /// What this entity is attacking, so clients can draw target lines and
+    /// face the right way.
+    pub target: Option<EntityId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum CombatEvent {
+    Hit {
+        attacker: EntityId,
+        target: EntityId,
+        damage: u32,
+        hp_left: u32,
+    },
+    Died {
+        id: EntityId,
+        killer: EntityId,
+    },
+    Respawned {
+        id: EntityId,
+        pos: Vec3,
+    },
 }
 
 #[derive(Debug)]
@@ -158,6 +190,15 @@ mod tests {
                 entities: vec![EntityState {
                     id: 7,
                     pos: Vec3::new(1.0, 2.0, 3.0),
+                    hp: 80,
+                    max_hp: 100,
+                    target: Some(9),
+                }],
+                events: vec![CombatEvent::Hit {
+                    attacker: 7,
+                    target: 9,
+                    damage: 12,
+                    hp_left: 40,
                 }],
             },
         ];
