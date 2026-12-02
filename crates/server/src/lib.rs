@@ -4,13 +4,13 @@
 //! connection gets a reader task and a writer task that talk to the world task
 //! over channels, so the simulation never waits on a socket.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use bytes::BytesMut;
 use phoenix_protocol::{
-    self as proto, ClientMsg, EntityId, ServerMsg, Vec3, PROTOCOL_VERSION, TICK_HZ,
+    self as proto, ClientMsg, CombatEvent, EntityId, ServerMsg, Vec3, PROTOCOL_VERSION, TICK_HZ,
 };
 use phoenix_sim::{World, ZoneConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -39,6 +39,11 @@ enum Command {
     Stop {
         id: EntityId,
         seq: u32,
+    },
+    Attack {
+        id: EntityId,
+        seq: u32,
+        target: EntityId,
     },
     Leave {
         id: EntityId,
@@ -79,6 +84,7 @@ async fn world_loop(zone: ZoneConfig, mut commands: mpsc::Receiver<Command>) {
                 }
                 Some(Command::MoveTo { id, seq, target }) => world.move_to(id, seq, target),
                 Some(Command::Stop { id, seq }) => world.stop(id, seq),
+                Some(Command::Attack { id, seq, target }) => world.attack(id, seq, target),
                 Some(Command::Leave { id }) => {
                     world.despawn(id);
                     sessions.remove(&id);
@@ -88,17 +94,38 @@ async fn world_loop(zone: ZoneConfig, mut commands: mpsc::Receiver<Command>) {
             _ = ticker.tick() => {
                 world.tick(dt);
                 let tick = world.tick_count();
+                let events = world.drain_events();
                 for (&id, outbox) in &sessions {
+                    let visible: HashSet<EntityId> = world.visible_ids(id).collect();
                     let snapshot = ServerMsg::Snapshot {
                         tick,
                         ack_seq: world.last_input_seq(id).unwrap_or(0),
                         entities: world.visible_from(id),
+                        // Events are cosmetic (damage numbers, death animations):
+                        // hp in `entities` stays authoritative if a snapshot is dropped.
+                        events: events
+                            .iter()
+                            .filter(|e| involved(e).iter().any(|x| visible.contains(x)))
+                            .copied()
+                            .collect(),
                     };
                     // A full outbox means a slow client; it simply misses this snapshot.
                     let _ = outbox.try_send(snapshot);
                 }
             }
         }
+    }
+}
+
+/// The entities a combat event is about; a client gets the event if it can
+/// see any of them.
+fn involved(event: &CombatEvent) -> [EntityId; 2] {
+    match *event {
+        CombatEvent::Hit {
+            attacker, target, ..
+        } => [attacker, target],
+        CombatEvent::Died { id, killer } => [id, killer],
+        CombatEvent::Respawned { id, .. } => [id, id],
     }
 }
 
@@ -177,6 +204,9 @@ async fn read_loop(
                 commands.send(Command::MoveTo { id, seq, target }).await?
             }
             ClientMsg::Stop { seq } => commands.send(Command::Stop { id, seq }).await?,
+            ClientMsg::Attack { seq, target } => {
+                commands.send(Command::Attack { id, seq, target }).await?
+            }
             ClientMsg::Ping { nonce } => {
                 let _ = outbox.try_send(ServerMsg::Pong { nonce });
             }

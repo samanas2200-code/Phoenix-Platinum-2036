@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use bytes::BytesMut;
-use phoenix_protocol::{self as proto, ClientMsg, ServerMsg, Vec3, PROTOCOL_VERSION};
+use phoenix_protocol::{self as proto, ClientMsg, CombatEvent, ServerMsg, Vec3, PROTOCOL_VERSION};
 use phoenix_sim::ZoneConfig;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -113,4 +113,42 @@ async fn answers_ping() {
             break;
         }
     }
+}
+
+#[tokio::test]
+async fn players_can_fight_to_the_death() {
+    let addr = start().await;
+    let (mut a, a_id) = Client::join(addr).await;
+    let (_b, b_id) = Client::join(addr).await;
+    a.send(ClientMsg::Attack {
+        seq: 1,
+        target: b_id,
+    })
+    .await;
+
+    let mut hits = 0;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        assert!(tokio::time::Instant::now() < deadline, "b never died");
+        if let ServerMsg::Snapshot {
+            entities, events, ..
+        } = a.recv().await
+        {
+            let me = entities.iter().find(|e| e.id == a_id).unwrap();
+            hits += events
+                .iter()
+                .filter(|e| matches!(e, CombatEvent::Hit { attacker, target, .. } if *attacker == a_id && *target == b_id))
+                .count();
+            if events.contains(&CombatEvent::Died {
+                id: b_id,
+                killer: a_id,
+            }) {
+                break;
+            }
+            if hits == 0 {
+                assert_eq!(me.target, Some(b_id));
+            }
+        }
+    }
+    assert_eq!(hits, 10, "100 hp at 10 damage per hit");
 }
