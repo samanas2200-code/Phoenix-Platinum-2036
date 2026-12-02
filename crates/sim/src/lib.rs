@@ -33,7 +33,8 @@ impl Default for ZoneConfig {
 #[derive(Debug, Clone)]
 struct Entity {
     pos: Vec3,
-    dir: Vec3,
+    /// Where a click-to-move order is taking this entity, if anywhere.
+    dest: Option<Vec3>,
     last_input_seq: u32,
     cell: Cell,
 }
@@ -80,7 +81,7 @@ impl World {
             id,
             Entity {
                 pos,
-                dir: Vec3::ZERO,
+                dest: None,
                 last_input_seq: 0,
                 cell,
             },
@@ -95,15 +96,37 @@ impl World {
         }
     }
 
-    /// Records the movement intent an entity will follow from the next tick.
-    /// Inputs older than the last one applied are ignored.
-    pub fn apply_input(&mut self, id: EntityId, seq: u32, dir: Vec3) {
+    /// Click-to-move: the entity walks toward `target` from the next tick and
+    /// stops on arrival. Orders older than the last one applied, and
+    /// non-finite targets, are ignored. Targets are clamped to the zone.
+    ///
+    /// Movement is a straight line for now; navmesh pathfinding replaces it
+    /// once the world has terrain and obstacles.
+    pub fn move_to(&mut self, id: EntityId, seq: u32, target: Vec3) {
+        if !(target.x.is_finite() && target.y.is_finite() && target.z.is_finite()) {
+            return;
+        }
+        let target = self.clamp(target);
         if let Some(e) = self.entities.get_mut(&id) {
             if seq >= e.last_input_seq {
                 e.last_input_seq = seq;
-                e.dir = normalize_or_zero(dir);
+                e.dest = Some(target);
             }
         }
+    }
+
+    /// Cancels any move order, leaving the entity where it stands.
+    pub fn stop(&mut self, id: EntityId, seq: u32) {
+        if let Some(e) = self.entities.get_mut(&id) {
+            if seq >= e.last_input_seq {
+                e.last_input_seq = seq;
+                e.dest = None;
+            }
+        }
+    }
+
+    pub fn destination(&self, id: EntityId) -> Option<Vec3> {
+        self.entities.get(&id).and_then(|e| e.dest)
     }
 
     pub fn last_input_seq(&self, id: EntityId) -> Option<u32> {
@@ -120,15 +143,16 @@ impl World {
         let step = self.cfg.move_speed * dt;
         let mut moved = Vec::new();
         for (&id, e) in self.entities.iter_mut() {
-            if e.dir == Vec3::ZERO {
-                continue;
+            let Some(dest) = e.dest else { continue };
+            let d = Vec3::new(dest.x - e.pos.x, dest.y - e.pos.y, dest.z - e.pos.z);
+            let dist = (d.x * d.x + d.y * d.y + d.z * d.z).sqrt();
+            if dist <= step {
+                e.pos = dest;
+                e.dest = None;
+            } else {
+                let k = step / dist;
+                e.pos = Vec3::new(e.pos.x + d.x * k, e.pos.y + d.y * k, e.pos.z + d.z * k);
             }
-            let h = self.cfg.half_extent;
-            e.pos = Vec3::new(
-                (e.pos.x + e.dir.x * step).clamp(-h, h),
-                (e.pos.y + e.dir.y * step).clamp(-h, h),
-                e.pos.z + e.dir.z * step,
-            );
             let cell = cell_of(self.cfg.cell_size, e.pos);
             if cell != e.cell {
                 moved.push((id, e.cell, cell));
@@ -184,15 +208,6 @@ fn cell_of(size: f32, p: Vec3) -> Cell {
     ((p.x / size).floor() as i32, (p.y / size).floor() as i32)
 }
 
-fn normalize_or_zero(v: Vec3) -> Vec3 {
-    let len = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
-    if !len.is_finite() || len < 1e-6 {
-        Vec3::ZERO
-    } else {
-        Vec3::new(v.x / len, v.y / len, v.z / len)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,35 +221,50 @@ mod tests {
     }
 
     #[test]
-    fn moves_at_capped_speed_whatever_the_input_length() {
+    fn walks_toward_target_at_capped_speed_and_stops_on_arrival() {
         let mut w = world();
         let id = w.spawn(Vec3::ZERO);
-        w.apply_input(id, 1, Vec3::new(1000.0, 0.0, 0.0));
+        w.move_to(id, 1, Vec3::new(8.0, 0.0, 0.0));
         w.tick(0.5);
         assert_eq!(w.position(id), Some(Vec3::new(5.0, 0.0, 0.0)));
+        w.tick(0.5);
+        assert_eq!(w.position(id), Some(Vec3::new(8.0, 0.0, 0.0)));
+        assert_eq!(w.destination(id), None);
+        w.tick(0.5);
+        assert_eq!(w.position(id), Some(Vec3::new(8.0, 0.0, 0.0)));
     }
 
     #[test]
-    fn ignores_stale_and_non_finite_inputs() {
+    fn ignores_stale_and_non_finite_orders() {
         let mut w = world();
         let id = w.spawn(Vec3::ZERO);
-        w.apply_input(id, 5, Vec3::new(0.0, 1.0, 0.0));
-        w.apply_input(id, 4, Vec3::new(1.0, 0.0, 0.0));
+        w.move_to(id, 5, Vec3::new(0.0, 50.0, 0.0));
+        w.move_to(id, 4, Vec3::new(50.0, 0.0, 0.0));
         w.tick(1.0);
         assert_eq!(w.position(id), Some(Vec3::new(0.0, 10.0, 0.0)));
-        w.apply_input(id, 6, Vec3::new(f32::NAN, 0.0, 0.0));
-        w.tick(1.0);
-        assert_eq!(w.position(id), Some(Vec3::new(0.0, 10.0, 0.0)));
-        assert_eq!(w.last_input_seq(id), Some(6));
+        w.move_to(id, 6, Vec3::new(f32::NAN, 0.0, 0.0));
+        assert_eq!(w.destination(id), Some(Vec3::new(0.0, 50.0, 0.0)));
+        assert_eq!(w.last_input_seq(id), Some(5));
     }
 
     #[test]
-    fn stays_inside_zone_bounds() {
+    fn stop_cancels_the_order() {
+        let mut w = world();
+        let id = w.spawn(Vec3::ZERO);
+        w.move_to(id, 1, Vec3::new(50.0, 0.0, 0.0));
+        w.tick(1.0);
+        w.stop(id, 2);
+        w.tick(1.0);
+        assert_eq!(w.position(id), Some(Vec3::new(10.0, 0.0, 0.0)));
+    }
+
+    #[test]
+    fn targets_outside_the_zone_are_clamped() {
         let mut w = world();
         let id = w.spawn(Vec3::new(95.0, 0.0, 0.0));
-        w.apply_input(id, 1, Vec3::new(1.0, 0.0, 0.0));
+        w.move_to(id, 1, Vec3::new(500.0, 0.0, 0.0));
         w.tick(5.0);
-        assert_eq!(w.position(id).unwrap().x, 100.0);
+        assert_eq!(w.position(id), Some(Vec3::new(100.0, 0.0, 0.0)));
     }
 
     #[test]
@@ -254,7 +284,7 @@ mod tests {
         let a = w.spawn(Vec3::new(1.0, 1.0, 0.0));
         let b = w.spawn(Vec3::new(45.0, 1.0, 0.0));
         assert_eq!(w.visible_from(a).len(), 1);
-        w.apply_input(b, 1, Vec3::new(-1.0, 0.0, 0.0));
+        w.move_to(b, 1, Vec3::new(1.0, 1.0, 0.0));
         w.tick(3.0);
         assert_eq!(w.visible_from(a).len(), 2);
         w.despawn(b);

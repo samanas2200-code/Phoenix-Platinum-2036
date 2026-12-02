@@ -1,5 +1,6 @@
 # Phoenix-Platinum-2036
-Project PP36 — a next-generation flagship MMO.
+Project PP36 — a next-generation flagship MMO: classic click-to-move, top-down, heavy-PvP
+gameplay in the Lineage II tradition, with modern graphics and servers.
 
 Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

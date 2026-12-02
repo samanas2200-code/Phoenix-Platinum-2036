@@ -7,7 +7,8 @@ The client never decides game outcomes. It:
 
 1. Connects to a zone server and speaks `crates/protocol` (port the message
    types to C++ and keep `PROTOCOL_VERSION` in sync).
-2. Sends player intent as `Input { seq, dir }`.
+2. Uses a top-down camera with click-to-move: it sends the clicked ground
+   point as `MoveTo { seq, target }`.
 3. Predicts its own movement locally and reconciles against `ack_seq` in
    each `Snapshot`.
 4. Interpolates other entities between snapshots.

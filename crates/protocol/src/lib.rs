@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped whenever a message layout changes. Clients with a different version
 /// are rejected during the handshake.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Frames larger than this are treated as a protocol violation.
 pub const MAX_FRAME_LEN: usize = 64 * 1024;
@@ -47,11 +47,16 @@ pub enum ClientMsg {
         protocol_version: u32,
         auth_token: String,
     },
-    /// Movement intent for the next tick. `dir` is normalised server-side, so
-    /// a client can never move faster than its speed allows.
-    Input {
+    /// Click-to-move: walk to `target` (a point the player clicked on the
+    /// ground). The server owns speed and pathing; `seq` increases with every
+    /// order so stale ones are dropped and snapshots can acknowledge them.
+    MoveTo {
         seq: u32,
-        dir: Vec3,
+        target: Vec3,
+    },
+    /// Cancel the current move order.
+    Stop {
+        seq: u32,
     },
     Ping {
         nonce: u64,

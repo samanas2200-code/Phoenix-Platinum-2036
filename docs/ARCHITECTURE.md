@@ -4,6 +4,32 @@ Status: draft v0.1 (December 2026). This is the starting shape of the system,
 meant to be argued with. Decisions that are hard to undo get an ADR in
 [`docs/adr/`](adr/).
 
+## Game pillars
+
+The target audience is players of classic Korean-style PvP MMOs (Lineage II
+era): we keep that style of play and bring modern graphics, servers and
+quality of life. All world, names, classes, art and lore are our own.
+
+- **Click to move, click to target.** Isometric/top-down camera, mouse-driven
+  movement and targeting, hotbar skills. No action-combat aiming.
+- **Heavy open-world PvP.** Flagging and karma-style consequences for
+  attacking non-combatants, item drops on death, clan wars.
+- **Clans, alliances and castle sieges** as the endgame, with hundreds of
+  players fighting in one place.
+- **Long progression.** Grinding, crafting, enchanting with risk, a
+  player-driven economy (private stores, trading).
+
+What this means for the architecture:
+
+- Server-side pathfinding (navmesh) for click-to-move; the client only sends
+  the clicked point.
+- Mass-PvP density is the scaling target, not just total players: a siege
+  of 500+ players in a few cells is the load test that matters.
+- Combat is target-based, so hit resolution is server-only and cheap
+  (no per-shot lag compensation needed), which suits large fights.
+- Item drop, enchant and trade outcomes must be server-authoritative and
+  logged in an audit ledger from day one.
+
 ## Guiding principles
 
 1. **The server is the game.** Every rule that matters (movement, combat,
@@ -62,8 +88,9 @@ directly (it doubles as the gateway). The other boxes are the planned path.
 1. Client connects and sends `Hello { protocol_version, auth_token }` within 5 s.
 2. Server rejects wrong versions or empty tokens (real auth comes with the
    login service), otherwise spawns an entity and replies `Welcome`.
-3. Client streams `Input { seq, dir }`. The server normalises `dir`, so speed
-   hacks are impossible by construction, and ignores out-of-order inputs.
+3. Client sends click-to-move orders, `MoveTo { seq, target }` (or `Stop`).
+   The server owns speed and pathing, so speed hacks are impossible by
+   construction, and stale or non-finite orders are ignored.
 4. Every tick the server sends a `Snapshot` with everything in the player's
    interest area, plus `ack_seq` so the client can reconcile its prediction.
 5. On disconnect or `Goodbye` the entity is removed.
@@ -84,7 +111,9 @@ delta-compressed snapshots, and larger radii for big objects.
   interpolation using `ack_seq`.
 - Delta snapshots and a UDP/QUIC transport.
 - Login service with real tokens; Postgres for accounts and characters.
-- Load-test target: 1,000 bots in one zone at 20 Hz on a single core.
+- Navmesh pathfinding for click-to-move.
+- Load-test targets: 1,000 bots in one zone, and 500 bots packed into one
+  siege-sized area, at 20 Hz on a single core.
 
 **Phase 2 — A world, not a room**
 - Multiple zones with seamless hand-off at borders.
@@ -93,7 +122,9 @@ delta-compressed snapshots, and larger radii for big objects.
 - Chat and presence service.
 
 **Phase 3 — Game systems**
-- Combat, abilities, NPC AI running in the sim crate.
+- Target-based combat, skills, NPC AI running in the sim crate.
+- PvP flagging and karma, death penalties and item drops.
+- Clans, alliances, castle sieges.
 - Inventory, items and an auditable economy ledger.
 - Observability: metrics, tracing, replay of recorded sessions.
 
@@ -107,7 +138,6 @@ is engine-neutral, switching only means rewriting `client/`.
 ## Open questions for Scott
 
 - Target platforms: PC only, or consoles and cloud streaming too?
-- Setting and genre: fantasy, sci-fi, something else? Combat style (tab
-  target or action)?
+- Setting and art direction: classic high fantasy, or a fresh twist?
 - Scale ambition: how many players should share one seamless world?
 - Business model: subscription, buy-to-play, free-to-play?

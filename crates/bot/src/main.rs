@@ -68,12 +68,16 @@ async fn bot(n: u32, addr: &str) -> Result<()> {
             ServerMsg::Rejected { reason } => bail!("rejected: {reason}"),
             ServerMsg::Snapshot { entities, .. } => {
                 snapshots += 1;
-                // Pick a new heading about once a second.
+                // Click somewhere new nearby about once a second.
                 if snapshots % 20 == 1 {
                     seq += 1;
-                    let dir = Vec3::new(next_unit(&mut rng), next_unit(&mut rng), 0.0);
+                    let target = Vec3::new(
+                        next_unit(&mut rng) * 200.0,
+                        next_unit(&mut rng) * 200.0,
+                        0.0,
+                    );
                     out.clear();
-                    proto::encode(&ClientMsg::Input { seq, dir }, &mut out)?;
+                    proto::encode(&ClientMsg::MoveTo { seq, target }, &mut out)?;
                     stream.write_all(&out).await?;
                 }
                 if n == 0 && snapshots.is_multiple_of(100) {

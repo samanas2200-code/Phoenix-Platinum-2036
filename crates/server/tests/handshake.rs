@@ -80,9 +80,9 @@ async fn players_move_and_see_each_other() {
     let (mut a, a_id) = Client::join(addr).await;
     let (_b, b_id) = Client::join(addr).await;
 
-    a.send(ClientMsg::Input {
+    a.send(ClientMsg::MoveTo {
         seq: 1,
-        dir: Vec3::new(1.0, 0.0, 0.0),
+        target: Vec3::new(30.0, 0.0, 0.0),
     })
     .await;
     loop {

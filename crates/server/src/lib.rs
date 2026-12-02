@@ -31,10 +31,14 @@ enum Command {
         outbox: mpsc::Sender<ServerMsg>,
         reply: oneshot::Sender<EntityId>,
     },
-    Input {
+    MoveTo {
         id: EntityId,
         seq: u32,
-        dir: Vec3,
+        target: Vec3,
+    },
+    Stop {
+        id: EntityId,
+        seq: u32,
     },
     Leave {
         id: EntityId,
@@ -73,7 +77,8 @@ async fn world_loop(zone: ZoneConfig, mut commands: mpsc::Receiver<Command>) {
                     sessions.insert(id, outbox);
                     let _ = reply.send(id);
                 }
-                Some(Command::Input { id, seq, dir }) => world.apply_input(id, seq, dir),
+                Some(Command::MoveTo { id, seq, target }) => world.move_to(id, seq, target),
+                Some(Command::Stop { id, seq }) => world.stop(id, seq),
                 Some(Command::Leave { id }) => {
                     world.despawn(id);
                     sessions.remove(&id);
@@ -168,7 +173,10 @@ async fn read_loop(
 ) -> Result<()> {
     loop {
         match read_msg(reader, buf).await? {
-            ClientMsg::Input { seq, dir } => commands.send(Command::Input { id, seq, dir }).await?,
+            ClientMsg::MoveTo { seq, target } => {
+                commands.send(Command::MoveTo { id, seq, target }).await?
+            }
+            ClientMsg::Stop { seq } => commands.send(Command::Stop { id, seq }).await?,
             ClientMsg::Ping { nonce } => {
                 let _ = outbox.try_send(ServerMsg::Pong { nonce });
             }
