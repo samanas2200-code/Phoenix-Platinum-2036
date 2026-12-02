@@ -16,6 +16,13 @@ quality of life. All world, names, classes, art and lore are our own.
   attacking non-combatants, item drops on death, clan wars.
 - **Clans, alliances and castle sieges** as the endgame, with hundreds of
   players fighting in one place.
+- **Multi-boxing is allowed: up to 3 accounts at once** on one machine, as a
+  supported way to play (e.g. a damage dealer plus support characters).
+- **In-game macros** for skill and chat sequences, built into the client and
+  executed by the server like normal input, so there is no need for
+  third-party bot tools.
+- **Flashy, cutting-edge Korean-style graphics**: stylised high-fidelity
+  characters, bright skill effects, rich armour sets that show progression.
 - **Long progression.** Grinding, crafting, enchanting with risk, a
   player-driven economy (private stores, trading).
 
@@ -27,6 +34,12 @@ What this means for the architecture:
   of 500+ players in a few cells is the load test that matters.
 - Combat is target-based, so hit resolution is server-only and cheap
   (no per-shot lag compensation needed), which suits large fights.
+- Multi-boxing: the login service permits 3 concurrent game sessions per
+  player (linked accounts), and the client needs a low-resource mode
+  (frame-rate and effects throttled when unfocused) so three copies run
+  comfortably on one PC.
+- Macros run through the same `ClientMsg` input path as clicks, with
+  server-side rate limits, so they cannot do anything a player couldn't.
 - Item drop, enchant and trade outcomes must be server-authoritative and
   logged in an audit ledger from day one.
 
@@ -125,6 +138,7 @@ delta-compressed snapshots, and larger radii for big objects.
 - Target-based combat, skills, NPC AI running in the sim crate.
 - PvP flagging and karma, death penalties and item drops.
 - Clans, alliances, castle sieges.
+- Macro system and 3-session multi-boxing limits.
 - Inventory, items and an auditable economy ledger.
 - Observability: metrics, tracing, replay of recorded sessions.
 

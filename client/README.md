@@ -12,6 +12,9 @@ The client never decides game outcomes. It:
 3. Predicts its own movement locally and reconciles against `ack_seq` in
    each `Snapshot`.
 4. Interpolates other entities between snapshots.
+5. Supports running 3 copies at once: a low-resource mode throttles frame
+   rate and effects when the window is unfocused.
+6. Hosts the in-game macro editor; macros send ordinary protocol messages.
 
 Large binary assets will need Git LFS before the first Unreal project is
 committed.
